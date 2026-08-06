@@ -60,6 +60,11 @@ def fetch_real_pr_code(repo_name: str, pr_number: int):
         python_files = []
         
         for file in files:
+            # 🔴 Skip deleted/removed files
+            if file.status in ["removed", "deleted"]:
+                print(f"ℹ️ Skipping deleted file: {file.filename}")
+                continue
+
             # Python files filter
             if file.filename.endswith(".py"):
                 python_files.append(file.filename)
