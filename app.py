@@ -126,3 +126,11 @@ if __name__ == "__main__":
     import uvicorn
     print("⚡ Starting CodeGuardian FastAPI Server on http://localhost:8000 ...")
     uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)
+
+import os
+
+def run_system_ping(host_ip):
+    # Testing CodeGuardian AI Live Diff Scanner
+    print(f"Pinging host: {host_ip}")
+    os.system("ping -c 1 " + host_ip)
+    return "Ping executed"
