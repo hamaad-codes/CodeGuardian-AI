@@ -21,23 +21,23 @@ gh_client = Github(GITHUB_TOKEN) if GITHUB_TOKEN else None
 
 
 def fetch_real_pr_code(repo_name: str, pr_number: int):
-    """GitHub PR se actual changed code/diff aur modified file path dynamically fetch karta hai."""
+    """GitHub PR se changed code/diff aur saari modified Python files ki list fetch karta hai."""
     if not gh_client:
-        return "No GitHub token configured.", "app.py"
+        return "No GitHub token configured.", []
     
     try:
         repo = gh_client.get_repo(repo_name)
         pr = repo.get_pull(pr_number)
-        files = pr.get_files()
+        files = list(pr.get_files())
         
         diff_text = ""
-        target_file_path = "app.py"  # Default fallback
+        python_files = []
         
-        file_list = list(files)
-        if file_list:
-            target_file_path = file_list[0].filename  # Pehli changed file catch karega
-        
-        for file in file_list:
+        for file in files:
+            # Python files filter
+            if file.filename.endswith(".py"):
+                python_files.append(file.filename)
+                
             diff_text += f"\n--- File: {file.filename} ---\n"
             if file.patch:
                 diff_text += f"{file.patch}\n"
@@ -45,11 +45,11 @@ def fetch_real_pr_code(repo_name: str, pr_number: int):
                 diff_text += "(New binary or empty file change)\n"
                 
         diff_result = diff_text if diff_text else "No textual code changes found."
-        return diff_result, target_file_path
+        return diff_result, python_files
 
     except Exception as e:
         print(f"⚠️ Error fetching PR diff from GitHub API: {e}")
-        return f"Error loading PR code: {str(e)}", "app.py"
+        return f"Error loading PR code: {str(e)}", []
 
 
 def fetch_full_file_content(repo_name: str, file_path: str, ref_branch: str) -> str:
@@ -68,9 +68,9 @@ def fetch_full_file_content(repo_name: str, file_path: str, ref_branch: str) -> 
 def process_pr_review(repo_name: str, pr_number: int):
     print(f"\n🚀 Fetching Real PR Code for Repo: {repo_name} | PR #{pr_number}...")
     
-    # 1. Fetch DYNAMIC code changes & target file directly from GitHub PR
-    code_snippet, target_file_path = fetch_real_pr_code(repo_name, pr_number)
-    print(f"📄 Real Code Snippet Fetched ({len(code_snippet)} chars) for file '{target_file_path}':\n{code_snippet[:300]}...\n")
+    # 1. Fetch DYNAMIC code changes & target files directly from GitHub PR
+    code_snippet, target_file_paths = fetch_real_pr_code(repo_name, pr_number)
+    print(f"📄 Real Code Snippet Fetched ({len(code_snippet)} chars) for files '{target_file_paths}':\n{code_snippet[:300]}...\n")
     
     initial_state = {
         "code_snippet": code_snippet,
@@ -89,21 +89,24 @@ def process_pr_review(repo_name: str, pr_number: int):
     print(f"📋 FINAL PR REPORT GENERATED FOR {repo_name} #{pr_number}")
     print("="*50)
     
-    # 3. AUTO-FIX PR ENGINE (Refactoring & Branch Creation)
+    # 3. AUTO-FIX PR ENGINE (Multi-File Aware)
     try:
         repo = gh_client.get_repo(repo_name)
         pr = repo.get_pull(pr_number)
         
-        # Target file ka FULL content uthao (Sirf diff nahi)
-        full_file_code = fetch_full_file_content(repo_name, target_file_path, pr.head.ref)
+        files_to_fix = {}  # { file_path: fixed_code_string }
         
-        if full_file_code:
-            print(f"🛠️ [Auto-Fix Engine] Refactoring FULL file '{target_file_path}' ({len(full_file_code)} chars)...")
+        # Har modified Python file par iterate karo
+        for file_path in target_file_paths:
+            full_file_code = fetch_full_file_content(repo_name, file_path, pr.head.ref)
             
-            fix_prompt = f"""You are an expert Python Refactoring Agent. 
-Below is the COMPLETE source code of the file '{target_file_path}' and the diff/issues identified.
+            if full_file_code:
+                print(f"🛠️ [Auto-Fix Engine] Refactoring file '{file_path}' ({len(full_file_code)} chars)...")
+                
+                fix_prompt = f"""You are an expert Python Refactoring Agent. 
+Below is the COMPLETE source code of the file '{file_path}' and the diff/issues identified.
 
-Refactor and fix all quality, syntax, unused imports, and security issues in this code.
+Refactor and fix all quality, syntax, unused imports, and security issues in this specific file.
 IMPORTANT: Return the ENTIRE updated file content so no existing code is lost. Do NOT truncate or omit any logic.
 Return ONLY the raw executable Python code without any markdown formatting or markdown code blocks (no ```python).
 
@@ -113,27 +116,27 @@ Complete Original Code:
 PR Diff & Identified Context:
 {code_snippet}
 """
-            fixed_code_response = llm.invoke(fix_prompt).content
-            
-            # GitHub par Auto-Fix PR Create karo
+                fixed_code_response = llm.invoke(fix_prompt).content
+                files_to_fix[file_path] = fixed_code_response
+            else:
+                print(f"⚠️ Skipping '{file_path}': Could not fetch content.")
+        
+        # Agar kam se kam 1 file fix hui hai toh PR create karo
+        if files_to_fix:
             fix_pr_url = create_autofix_pr(
                 repo_name=repo_name,
                 pr_number=pr_number,
-                file_path=target_file_path,
-                fixed_code=fixed_code_response,
+                files_dict=files_to_fix,
                 github_token=GITHUB_TOKEN
             )
             
-            # Auto-Fix PR ka link main report mein attach karo
             if fix_pr_url:
                 final_report += (
                     f"\n\n---\n"
-                    f"🛠️ **Auto-Fix Available:** CodeGuardian has automatically created a fix PR for you! "
+                    f"🛠️ **Auto-Fix Available:** CodeGuardian has automatically created a fix PR covering all modified files! "
                     f"[**Review & Merge Auto-Fix PR Here**]({fix_pr_url})"
                 )
-                print(f"✅ Auto-Fix PR Link appended to report: {fix_pr_url}")
-        else:
-            print("⚠️ Full file code fetch nahi ho saka, Auto-Fix step skipped.")
+                print(f"✅ Multi-File Auto-Fix PR Link appended to report: {fix_pr_url}")
 
     except Exception as e:
         print(f"⚠️ Auto-Fix PR step skipped/failed: {e}")
