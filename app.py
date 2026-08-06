@@ -164,7 +164,11 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks):
             
     return {"message": f"Event {event_type} ignored."}
 
+# --- Auto-Fix Test ---
+import sys, math  # unused imports
 
+def dummy_buggy_function():
+    print("Testing auto fix PR creation")
 if __name__ == "__main__":
     import uvicorn
     print("⚡ Starting CodeGuardian FastAPI Server on http://localhost:8000 ...")
