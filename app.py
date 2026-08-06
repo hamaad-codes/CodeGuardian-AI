@@ -19,9 +19,37 @@ GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 gh_client = Github(GITHUB_TOKEN) if GITHUB_TOKEN else None
 
 
+def fetch_real_pr_code(repo_name: str, pr_number: int) -> str:
+    """GitHub PR se actual changed code/diff dynamically fetch karta hai."""
+    if not gh_client:
+        return "No GitHub token configured."
+    
+    try:
+        repo = gh_client.get_repo(repo_name)
+        pr = repo.get_pull(pr_number)
+        files = pr.get_files()
+        
+        diff_text = ""
+        for file in files:
+            diff_text += f"\n--- File: {file.filename} ---\n"
+            if file.patch:
+                diff_text += f"{file.patch}\n"
+            else:
+                diff_text += "(New binary or empty file change)\n"
+                
+        return diff_text if diff_text else "No textual code changes found."
+    except Exception as e:
+        print(f"⚠️ Error fetching PR diff from GitHub API: {e}")
+        return f"Error loading PR code: {str(e)}"
+
+
 # Function to process graph and auto-post report on GitHub
-def process_pr_review(code_snippet: str, repo_name: str, pr_number: int):
-    print(f"\n🚀 Processing AI Review for Repo: {repo_name} | PR #{pr_number}...")
+def process_pr_review(repo_name: str, pr_number: int):
+    print(f"\n🚀 Fetching Real PR Code for Repo: {repo_name} | PR #{pr_number}...")
+    
+    # 1. Fetch DYNAMIC code changes directly from GitHub PR
+    code_snippet = fetch_real_pr_code(repo_name, pr_number)
+    print(f"📄 Real Code Snippet Fetched ({len(code_snippet)} chars):\n{code_snippet[:300]}...\n")
     
     initial_state = {
         "code_snippet": code_snippet,
@@ -32,7 +60,7 @@ def process_pr_review(code_snippet: str, repo_name: str, pr_number: int):
         "final_report": ""
     }
     
-    # 1. Run LangGraph Engine
+    # 2. Run LangGraph Engine
     result = graph_engine.invoke(initial_state)
     final_report = result["final_report"]
     
@@ -40,7 +68,7 @@ def process_pr_review(code_snippet: str, repo_name: str, pr_number: int):
     print(f"📋 FINAL PR REPORT GENERATED FOR {repo_name} #{pr_number}")
     print("="*50)
     
-    # 2. Post Comment directly to GitHub PR
+    # 3. Post Comment directly to GitHub PR
     if gh_client and GITHUB_TOKEN and GITHUB_TOKEN != "ghp_your_copied_github_token_here":
         try:
             print(f"💬 Posting review comment on GitHub PR #{pr_number}...")
@@ -74,24 +102,14 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks):
         action = payload.get("action")
         
         if action in ["opened", "synchronize"]:
-            pr = payload.get("pull_request", {})
             repo = payload.get("repository", {})
             
             repo_full_name = repo.get("full_name", "")
             pr_number = payload.get("number", 0)
             
-            # Extract sample code snippet from payload
-            sample_diff = """
-def update_user_password(user_id, new_pass):
-    print("Updating password...")
-    query = "UPDATE users SET password = '" + new_pass + "' WHERE id = " + str(user_id)
-    return query
-"""
-            
-            # Trigger review in background
+            # Trigger review in background with REAL repository & PR data
             background_tasks.add_task(
                 process_pr_review, 
-                code_snippet=sample_diff, 
                 repo_name=repo_full_name, 
                 pr_number=pr_number
             )
