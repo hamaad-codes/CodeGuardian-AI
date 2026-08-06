@@ -1,0 +1,19 @@
+# Environment Variables & Secrets (CRITICAL)
+.env
+.env.local
+
+# Virtual Environment
+.venv/
+venv/
+
+# Local Vector Database
+chroma_db/
+
+# Python Cache & Bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# OS Files
+.DS_Store
+Thumbs.db
