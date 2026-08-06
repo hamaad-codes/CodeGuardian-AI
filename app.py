@@ -6,8 +6,8 @@ from github import Github
 from dotenv import load_dotenv
 from autofix_service import create_autofix_pr
 
-# Import compiled LangGraph engine & LLM instance from main.py
-from main import app as graph_engine, llm
+# Import compiled LangGraph engine, LLM instance & Redaction Sanitizer from main.py
+from main import app as graph_engine, llm, sanitize_code_for_llm
 
 load_dotenv()
 
@@ -139,6 +139,9 @@ def process_pr_review(repo_name: str, pr_number: int):
 
                 print(f"🛠️ [Auto-Fix Engine] Refactoring file '{file_path}' ({len(full_file_code)} chars)...")
                 
+                sanitized_full_code = sanitize_code_for_llm(full_file_code)
+                sanitized_snippet = sanitize_code_for_llm(code_snippet)
+                
                 fix_prompt = f"""You are an expert Python Refactoring Agent. 
 Below is the COMPLETE source code of the file '{file_path}' and the diff/issues identified.
 
@@ -147,10 +150,10 @@ IMPORTANT: Return the ENTIRE updated file content so no existing code is lost. D
 Return ONLY the raw executable Python code without any markdown formatting or markdown code blocks (no ```python).
 
 Complete Original Code:
-{full_file_code}
+{sanitized_full_code}
 
 PR Diff & Identified Context:
-{code_snippet}
+{sanitized_snippet}
 """
                 fixed_code_response = llm.invoke(fix_prompt).content
                 files_to_fix[file_path] = fixed_code_response

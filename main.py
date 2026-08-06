@@ -111,15 +111,30 @@ def bandit_scanner_node(state: ReviewState):
     return {"deterministic_sec_issues": summary}
 
 
+def sanitize_code_for_llm(code: str) -> str:
+    """Hardcoded API Keys aur Secrets ko LLM ko bhejne se pehle mask karta hai (Redaction Layer)."""
+    patterns = [
+        (r'(?i)(api[_-]?key|secret|password|token)\s*=\s*["\'][^"\']+["\']', r'\1 = "[REDACTED_SECRET]"'),
+        (r'ghp_[a-zA-Z0-9]{36}', '[REDACTED_GITHUB_TOKEN]'),
+        (r'gsk_[a-zA-Z0-9]{48,}', '[REDACTED_GROQ_KEY]'),
+        (r'sk-[a-zA-Z0-9]{32,}', '[REDACTED_OPENAI_KEY]')
+    ]
+    sanitized = code
+    for pattern, replacement in patterns:
+        sanitized = re.sub(pattern, replacement, sanitized)
+    return sanitized
+
+
 # 6. Agent: Security Specialist
 def security_agent(state: ReviewState):
     print("\n🔍 [Security Agent] Code and Bandit findings ko analyze kar raha hai...")
     
+    clean_code = sanitize_code_for_llm(state['code_snippet'])
     prompt = f"""
     You are a Senior AppSec Specialist. Analyze this code against Bandit security findings.
     
     Code:
-    {state['code_snippet']}
+    {clean_code}
     
     Bandit Tool Output:
     {state['deterministic_sec_issues']}
@@ -132,6 +147,7 @@ def security_agent(state: ReviewState):
 def quality_agent(state: ReviewState):
     print("\n🎨 [Quality Agent] Company Guidelines ke mutabiq code check kar raha hai...")
     
+    clean_code = sanitize_code_for_llm(state['code_snippet'])
     prompt = f"""
     You are a Principal Software Engineer. Review the code STRICTLY based on the provided Company Guidelines.
     
@@ -139,7 +155,7 @@ def quality_agent(state: ReviewState):
     {state['company_guidelines']}
     
     Code to Review:
-    {state['code_snippet']}
+    {clean_code}
     
     Highlight specifically which Company Rules were VIOLATED.
     """
