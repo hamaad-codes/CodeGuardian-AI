@@ -1,5 +1,7 @@
 import os
-from fastapi import FastAPI, Request, BackgroundTasks
+import hmac
+import hashlib
+from fastapi import FastAPI, Request, BackgroundTasks, HTTPException, Header
 from github import Github
 from dotenv import load_dotenv
 from autofix_service import create_autofix_pr
@@ -15,9 +17,33 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Initialize PyGithub client
+# Initialize PyGithub client & Webhook Secret
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
+WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET")
 gh_client = Github(GITHUB_TOKEN) if GITHUB_TOKEN else None
+
+
+def verify_github_signature(raw_body: bytes, signature_header: str) -> bool:
+    """GitHub Webhook Payload ke HMAC SHA256 signature ko verify karta hai."""
+    if not WEBHOOK_SECRET:
+        # Secret set nahi toh skip verification (Development fallback)
+        return True
+        
+    if not signature_header or not signature_header.startswith("sha256="):
+        return False
+        
+    expected_hash = signature_header.split("sha256=")[1]
+    
+    # Calculate HMAC SHA256 hash using the secret key and raw request body
+    computed_hmac = hmac.new(
+        key=WEBHOOK_SECRET.encode("utf-8"),
+        msg=raw_body,
+        digestmod=hashlib.sha256
+    )
+    computed_hash = computed_hmac.hexdigest()
+    
+    # Secure string comparison (prevents timing attacks)
+    return hmac.compare_digest(computed_hash, expected_hash)
 
 
 def fetch_real_pr_code(repo_name: str, pr_number: int):
@@ -167,7 +193,18 @@ def read_root():
 
 
 @app.post("/webhook/github")
-async def github_webhook(request: Request, background_tasks: BackgroundTasks):
+async def github_webhook(
+    request: Request, 
+    background_tasks: BackgroundTasks,
+    x_hub_signature_256: str = Header(None)  # GitHub se aane wala header
+):
+    # 🔒 1. SECURITY CHECK: Verify HMAC Signature
+    raw_body = await request.body()
+    
+    if WEBHOOK_SECRET and not verify_github_signature(raw_body, x_hub_signature_256):
+        print("❌ [Security Alert] Invalid Webhook Signature! Request Rejected.")
+        raise HTTPException(status_code=401, detail="Invalid signature. Unauthorized webhook request.")
+
     event_type = request.headers.get("X-GitHub-Event")
     
     if event_type == "pull_request":
@@ -185,7 +222,7 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks):
             
             # 🛑 BOT GUARD: Infinite Loop Recursion se bachne ke liye filter
             if "[Auto-Fix]" in pr_title or head_branch.startswith("codeguardian/fix-pr-"):
-                print(f"🛑 [Bot Guard] PR #{pr_number} ko ignore kar diya gaya kyunki yeh AI Auto-Fix PR hai.")
+                print(f"🛑 [Bot Guard] PR #{pr_number} ko ignore kar diya gaya (AI Auto-Fix PR).")
                 return {"message": "Ignored bot-generated Auto-Fix PR to prevent loop."}
 
             # Trigger review in background with REAL repository & PR data
@@ -196,7 +233,7 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks):
             )
             
             return {
-                "message": f"PR #{pr_number} review & auto-fix queued successfully!",
+                "message": f"PR #{pr_number} review & multi-file auto-fix queued successfully!",
                 "status": "processing"
             }
             
