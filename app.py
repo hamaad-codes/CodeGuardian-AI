@@ -52,6 +52,18 @@ def fetch_real_pr_code(repo_name: str, pr_number: int):
         return f"Error loading PR code: {str(e)}", "app.py"
 
 
+def fetch_full_file_content(repo_name: str, file_path: str, ref_branch: str) -> str:
+    """GitHub API se target file ka COMPLETE source code read karta hai (Na ke sirf diff)."""
+    if not gh_client:
+        return ""
+    try:
+        repo = gh_client.get_repo(repo_name)
+        file_content = repo.get_contents(file_path, ref=ref_branch)
+        return file_content.decoded_content.decode("utf-8")
+    except Exception as e:
+        print(f"⚠️ Error fetching full file content: {e}")
+        return ""
+
 # Function to process graph, generate auto-fix PR, and post report on GitHub
 def process_pr_review(repo_name: str, pr_number: int):
     print(f"\n🚀 Fetching Real PR Code for Repo: {repo_name} | PR #{pr_number}...")
@@ -79,34 +91,49 @@ def process_pr_review(repo_name: str, pr_number: int):
     
     # 3. AUTO-FIX PR ENGINE (Refactoring & Branch Creation)
     try:
-        print(f"🛠️ [Auto-Fix Engine] Generating refactored code for {target_file_path}...")
+        repo = gh_client.get_repo(repo_name)
+        pr = repo.get_pull(pr_number)
         
-        fix_prompt = f"""You are an expert Python Refactoring Agent. 
-Fix all quality and security issues in the following code snippet/diff. 
-Return ONLY the raw executable cleaned Python code without any explanation or markdown code block formatting.
+        # Target file ka FULL content uthao (Sirf diff nahi)
+        full_file_code = fetch_full_file_content(repo_name, target_file_path, pr.head.ref)
+        
+        if full_file_code:
+            print(f"🛠️ [Auto-Fix Engine] Refactoring FULL file '{target_file_path}' ({len(full_file_code)} chars)...")
+            
+            fix_prompt = f"""You are an expert Python Refactoring Agent. 
+Below is the COMPLETE source code of the file '{target_file_path}' and the diff/issues identified.
 
-Code Snippet:
+Refactor and fix all quality, syntax, unused imports, and security issues in this code.
+IMPORTANT: Return the ENTIRE updated file content so no existing code is lost. Do NOT truncate or omit any logic.
+Return ONLY the raw executable Python code without any markdown formatting or markdown code blocks (no ```python).
+
+Complete Original Code:
+{full_file_code}
+
+PR Diff & Identified Context:
 {code_snippet}
 """
-        fixed_code_response = llm.invoke(fix_prompt).content
-        
-        # GitHub par Auto-Fix PR Create karo
-        fix_pr_url = create_autofix_pr(
-            repo_name=repo_name,
-            pr_number=pr_number,
-            file_path=target_file_path,
-            fixed_code=fixed_code_response,
-            github_token=GITHUB_TOKEN
-        )
-        
-        # Auto-Fix PR ka link main report mein attach karo
-        if fix_pr_url:
-            final_report += (
-                f"\n\n---\n"
-                f"🛠️ **Auto-Fix Available:** CodeGuardian has automatically created a fix PR for you! "
-                f"[**Review & Merge Auto-Fix PR Here**]({fix_pr_url})"
+            fixed_code_response = llm.invoke(fix_prompt).content
+            
+            # GitHub par Auto-Fix PR Create karo
+            fix_pr_url = create_autofix_pr(
+                repo_name=repo_name,
+                pr_number=pr_number,
+                file_path=target_file_path,
+                fixed_code=fixed_code_response,
+                github_token=GITHUB_TOKEN
             )
-            print(f"✅ Auto-Fix PR Link appended to report: {fix_pr_url}")
+            
+            # Auto-Fix PR ka link main report mein attach karo
+            if fix_pr_url:
+                final_report += (
+                    f"\n\n---\n"
+                    f"🛠️ **Auto-Fix Available:** CodeGuardian has automatically created a fix PR for you! "
+                    f"[**Review & Merge Auto-Fix PR Here**]({fix_pr_url})"
+                )
+                print(f"✅ Auto-Fix PR Link appended to report: {fix_pr_url}")
+        else:
+            print("⚠️ Full file code fetch nahi ho saka, Auto-Fix step skipped.")
 
     except Exception as e:
         print(f"⚠️ Auto-Fix PR step skipped/failed: {e}")
@@ -146,10 +173,18 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks):
         
         if action in ["opened", "synchronize"]:
             repo = payload.get("repository", {})
+            pr_data = payload.get("pull_request", {})
             
             repo_full_name = repo.get("full_name", "")
             pr_number = payload.get("number", 0)
+            pr_title = pr_data.get("title", "")
+            head_branch = pr_data.get("head", {}).get("ref", "")
             
+            # 🛑 BOT GUARD: Infinite Loop Recursion se bachne ke liye filter
+            if "[Auto-Fix]" in pr_title or head_branch.startswith("codeguardian/fix-pr-"):
+                print(f"🛑 [Bot Guard] PR #{pr_number} ko ignore kar diya gaya kyunki yeh AI Auto-Fix PR hai.")
+                return {"message": "Ignored bot-generated Auto-Fix PR to prevent loop."}
+
             # Trigger review in background with REAL repository & PR data
             background_tasks.add_task(
                 process_pr_review, 
@@ -163,7 +198,6 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks):
             }
             
     return {"message": f"Event {event_type} ignored."}
-
 
 if __name__ == "__main__":
     import uvicorn

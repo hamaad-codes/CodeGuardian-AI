@@ -1,5 +1,6 @@
 import os
 import sys
+import re
 import json
 import tempfile
 import subprocess
@@ -55,11 +56,34 @@ def rag_retriever_node(state: ReviewState):
     return {"company_guidelines": guidelines}
 
 
+def clean_git_diff_for_scanner(diff_text: str) -> str:
+    """
+    Git diff me se '+' , '-' aur '@@' headers ko safaf karta hai
+    taake Bandit / AST Parser syntax error throw na kare.
+    """
+    clean_lines = []
+    for line in diff_text.splitlines():
+        # Git Diff headers ko ignore karo
+        if line.startswith("---") or line.startswith("+++") or line.startswith("@@"):
+            continue
+        # Added lines (+) se '+' strip karo
+        if line.startswith("+"):
+            clean_lines.append(line[1:])
+        # Deleted lines (-) ko skip karo
+        elif line.startswith("-"):
+            continue
+        else:
+            clean_lines.append(line)
+            
+    return "\n".join(clean_lines)
+
+
 # 5. Node: Bandit Static Scanner
 def bandit_scanner_node(state: ReviewState):
     print("\n🛡️ [Bandit Static Scanner] AST level scanning chal raha hai...")
     
-    code = state["code_snippet"]
+    raw_code = state["code_snippet"]
+    code = clean_git_diff_for_scanner(raw_code)
     with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False, encoding='utf-8') as temp_file:
         temp_file.write(code)
         temp_file_path = temp_file.name

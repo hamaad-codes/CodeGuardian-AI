@@ -1,5 +1,6 @@
 import os
 import re
+import ast
 from github import Github
 
 def clean_llm_code(raw_code: str) -> str:
@@ -18,9 +19,10 @@ def create_autofix_pr(
     github_token: str
 ) -> str:
     """
-    1. New branch banata hai (`codeguardian/fix-pr-X`)
-    2. Corrected code commit karta hai
-    3. Original PR par targeting Fix PR open karta hai
+    1. Base Branch se new branch banata hai (`codeguardian/fix-pr-X`)
+    2. Python AST (Syntax) Level check karta hai
+    3. Full corrected code commit karta hai
+    4. Original PR par targeting Fix PR open karta hai
     """
     try:
         g = Github(github_token)
@@ -28,7 +30,7 @@ def create_autofix_pr(
         original_pr = repo.get_pull(pr_number)
 
         # 1. Base Branch details
-        head_branch = original_pr.head.ref  # Target branch (e.g. 'live-test-branch')
+        head_branch = original_pr.head.ref  # Target branch
         new_branch_name = f"codeguardian/fix-pr-{pr_number}"
         base_sha = repo.get_branch(head_branch).commit.sha
 
@@ -39,8 +41,17 @@ def create_autofix_pr(
         except Exception:
             print(f"ℹ️ Branch {new_branch_name} already exists. Updating existing branch.")
 
-        # 3. Get file SHA & Commit Updated Code
+        # 3. Clean & Validate Code Syntax (AST Guard)
         clean_code = clean_llm_code(fixed_code)
+        
+        try:
+            ast.parse(clean_code)
+            print("✅ [AST Check] Generated code passed Python syntax validation!")
+        except SyntaxError as syntax_err:
+            print(f"❌ [AST Check Failed] LLM generated invalid Python syntax: {syntax_err}")
+            return None  # Abort commit if syntax is broken
+
+        # 4. Get file SHA & Commit Updated Code
         file_contents = repo.get_contents(file_path, ref=new_branch_name)
 
         commit_msg = f"🤖 [CodeGuardian AI] Automated code refactoring for PR #{pr_number}"
@@ -53,7 +64,7 @@ def create_autofix_pr(
         )
         print(f"📝 Committed fixed code to {new_branch_name}")
 
-        # 4. Open Auto-Fix PR
+        # 5. Open Auto-Fix PR
         fix_pr = repo.create_pull(
             title=f"🤖 [Auto-Fix] Suggested fixes for PR #{pr_number}",
             body=(
