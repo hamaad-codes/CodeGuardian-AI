@@ -132,6 +132,11 @@ def process_pr_review(repo_name: str, pr_number: int):
             full_file_code = fetch_full_file_content(repo_name, file_path, pr.head.ref)
             
             if full_file_code:
+                # 🛑 Token / Rate Limit Guard: Skip files with > 1500 lines to prevent LLM context overflow
+                if len(full_file_code.splitlines()) > 1500:
+                    print(f"⚠️ File '{file_path}' is too large ({len(full_file_code.splitlines())} lines) for automated refactoring. Skipping Auto-Fix.")
+                    continue
+
                 print(f"🛠️ [Auto-Fix Engine] Refactoring file '{file_path}' ({len(full_file_code)} chars)...")
                 
                 fix_prompt = f"""You are an expert Python Refactoring Agent. 
