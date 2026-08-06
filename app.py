@@ -2,7 +2,7 @@ import os
 import hmac
 import hashlib
 from fastapi import FastAPI, Request, BackgroundTasks, HTTPException, Header
-from github import Github
+from github import Github, GithubException, RateLimitExceededException
 from dotenv import load_dotenv
 from autofix_service import create_autofix_pr
 
@@ -78,6 +78,12 @@ def fetch_real_pr_code(repo_name: str, pr_number: int):
         diff_result = diff_text if diff_text else "No textual code changes found."
         return diff_result, python_files
 
+    except RateLimitExceededException:
+        print("❌ [Fatal Error] GitHub API Rate limit reached! Skipping PR review.")
+        return "GitHub API Rate limit reached.", []
+    except GithubException as ge:
+        print(f"❌ [GitHub API Error]: {ge}")
+        return f"GitHub API error: {str(ge)}", []
     except Exception as e:
         print(f"⚠️ Error fetching PR diff from GitHub API: {e}")
         return f"Error loading PR code: {str(e)}", []
@@ -91,6 +97,12 @@ def fetch_full_file_content(repo_name: str, file_path: str, ref_branch: str) -> 
         repo = gh_client.get_repo(repo_name)
         file_content = repo.get_contents(file_path, ref=ref_branch)
         return file_content.decoded_content.decode("utf-8")
+    except RateLimitExceededException:
+        print("❌ [Fatal Error] GitHub API Rate limit reached! Skipping file fetch.")
+        return ""
+    except GithubException as ge:
+        print(f"❌ [GitHub API Error fetching file]: {ge}")
+        return ""
     except Exception as e:
         print(f"⚠️ Error fetching full file content: {e}")
         return ""
@@ -190,6 +202,10 @@ PR Diff & Identified Context:
             # Post the Markdown PR Report as a Comment
             pr.create_issue_comment(final_report)
             print(f"✅ SUCCESSFULLY POSTED REVIEW COMMENT ON GITHUB PR #{pr_number}!")
+        except RateLimitExceededException:
+            print("❌ [Fatal Error] GitHub API Rate limit reached while posting comment!")
+        except GithubException as ge:
+            print(f"❌ [GitHub API Error posting comment]: {ge}")
         except Exception as e:
             print(f"⚠️ Could not post to GitHub (Check repo name or permissions): {str(e)}")
     else:

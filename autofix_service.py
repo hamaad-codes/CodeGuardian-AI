@@ -1,7 +1,7 @@
 import os
 import re
 import ast
-from github import Github
+from github import Github, GithubException, RateLimitExceededException
 
 def clean_llm_code(raw_code: str) -> str:
     """LLM ke response se Markdown formatting (```python) ko safaf karta hai."""
@@ -102,6 +102,12 @@ def create_autofix_pr(
         print(f"🚀 Multi-File Fix PR Opened: {fix_pr.html_url}")
         return fix_pr.html_url
 
+    except RateLimitExceededException:
+        print("❌ [Fatal Error] GitHub API Rate limit reached! Skipping Auto-Fix PR creation.")
+        return None
+    except GithubException as ge:
+        print(f"❌ [GitHub API Error during Auto-Fix PR]: {ge}")
+        return None
     except Exception as e:
         print(f"❌ Auto-Fix PR creation failed: {e}")
         return None
