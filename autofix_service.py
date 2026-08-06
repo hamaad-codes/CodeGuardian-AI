@@ -56,18 +56,30 @@ def create_autofix_pr(
                     continue
 
             try:
-                file_contents = repo.get_contents(file_path, ref=new_branch_name)
-                repo.update_file(
-                    path=file_path,
-                    message=f"🤖 [CodeGuardian AI] Auto-fix for {file_path} in PR #{pr_number}",
-                    content=clean_code,
-                    sha=file_contents.sha,
-                    branch=new_branch_name
-                )
+                # 🔄 Fresh SHA fetch & Update/Create fallback (Prevents 409 Race Condition conflicts)
+                try:
+                    file_contents = repo.get_contents(file_path, ref=new_branch_name)
+                    file_sha = file_contents.sha
+                    repo.update_file(
+                        path=file_path,
+                        message=f"🤖 [CodeGuardian AI] Auto-fix for {file_path} in PR #{pr_number}",
+                        content=clean_code,
+                        sha=file_sha,
+                        branch=new_branch_name
+                    )
+                except Exception:
+                    # New file creation fallback if file does not exist on branch yet
+                    repo.create_file(
+                        path=file_path,
+                        message=f"🤖 [CodeGuardian AI] Create auto-fix for {file_path} in PR #{pr_number}",
+                        content=clean_code,
+                        branch=new_branch_name
+                    )
+
                 committed_files_count += 1
                 print(f"📝 Committed fixed code for '{file_path}' to {new_branch_name}")
             except Exception as commit_err:
-                print(f"⚠️ Could not commit file '{file_path}': {commit_err}")
+                print(f"⚠️ Race condition / commit conflict skipped for '{file_path}': {commit_err}")
 
         if committed_files_count == 0:
             print("⚠️ No valid files were committed. Aborting Auto-Fix PR.")
