@@ -46,13 +46,13 @@ def create_autofix_pr(
         for file_path, raw_fixed_code in files_dict.items():
             clean_code = clean_llm_code(raw_fixed_code)
             
-            # Syntax check if Python file
+            # AST check ONLY for Python files
             if file_path.endswith(".py"):
                 try:
                     ast.parse(clean_code)
                     print(f"✅ [AST Check Passed] {file_path}")
                 except SyntaxError as syntax_err:
-                    print(f"❌ [AST Check Failed] {file_path} invalid syntax: {syntax_err}. Skipping.")
+                    print(f"❌ Syntax Error in {file_path}: {syntax_err}")
                     continue
 
             try:
