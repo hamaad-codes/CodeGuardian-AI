@@ -2,15 +2,16 @@ import os
 from fastapi import FastAPI, Request, BackgroundTasks
 from github import Github
 from dotenv import load_dotenv
+from autofix_service import create_autofix_pr
 
-# Import compiled LangGraph engine from main.py
-from main import app as graph_engine
+# Import compiled LangGraph engine & LLM instance from main.py
+from main import app as graph_engine, llm
 
 load_dotenv()
 
 app = FastAPI(
     title="CodeGuardian AI",
-    description="Autonomous Multi-Agent DevSecOps PR Review Engine",
+    description="Autonomous Multi-Agent DevSecOps PR Review & Auto-Fix Engine",
     version="1.0.0"
 )
 
@@ -19,10 +20,10 @@ GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 gh_client = Github(GITHUB_TOKEN) if GITHUB_TOKEN else None
 
 
-def fetch_real_pr_code(repo_name: str, pr_number: int) -> str:
-    """GitHub PR se actual changed code/diff dynamically fetch karta hai."""
+def fetch_real_pr_code(repo_name: str, pr_number: int):
+    """GitHub PR se actual changed code/diff aur modified file path dynamically fetch karta hai."""
     if not gh_client:
-        return "No GitHub token configured."
+        return "No GitHub token configured.", "app.py"
     
     try:
         repo = gh_client.get_repo(repo_name)
@@ -30,26 +31,34 @@ def fetch_real_pr_code(repo_name: str, pr_number: int) -> str:
         files = pr.get_files()
         
         diff_text = ""
-        for file in files:
+        target_file_path = "app.py"  # Default fallback
+        
+        file_list = list(files)
+        if file_list:
+            target_file_path = file_list[0].filename  # Pehli changed file catch karega
+        
+        for file in file_list:
             diff_text += f"\n--- File: {file.filename} ---\n"
             if file.patch:
                 diff_text += f"{file.patch}\n"
             else:
                 diff_text += "(New binary or empty file change)\n"
                 
-        return diff_text if diff_text else "No textual code changes found."
+        diff_result = diff_text if diff_text else "No textual code changes found."
+        return diff_result, target_file_path
+
     except Exception as e:
         print(f"⚠️ Error fetching PR diff from GitHub API: {e}")
-        return f"Error loading PR code: {str(e)}"
+        return f"Error loading PR code: {str(e)}", "app.py"
 
 
-# Function to process graph and auto-post report on GitHub
+# Function to process graph, generate auto-fix PR, and post report on GitHub
 def process_pr_review(repo_name: str, pr_number: int):
     print(f"\n🚀 Fetching Real PR Code for Repo: {repo_name} | PR #{pr_number}...")
     
-    # 1. Fetch DYNAMIC code changes directly from GitHub PR
-    code_snippet = fetch_real_pr_code(repo_name, pr_number)
-    print(f"📄 Real Code Snippet Fetched ({len(code_snippet)} chars):\n{code_snippet[:300]}...\n")
+    # 1. Fetch DYNAMIC code changes & target file directly from GitHub PR
+    code_snippet, target_file_path = fetch_real_pr_code(repo_name, pr_number)
+    print(f"📄 Real Code Snippet Fetched ({len(code_snippet)} chars) for file '{target_file_path}':\n{code_snippet[:300]}...\n")
     
     initial_state = {
         "code_snippet": code_snippet,
@@ -60,7 +69,7 @@ def process_pr_review(repo_name: str, pr_number: int):
         "final_report": ""
     }
     
-    # 2. Run LangGraph Engine
+    # 2. Run LangGraph Engine (Review Report Generation)
     result = graph_engine.invoke(initial_state)
     final_report = result["final_report"]
     
@@ -68,7 +77,41 @@ def process_pr_review(repo_name: str, pr_number: int):
     print(f"📋 FINAL PR REPORT GENERATED FOR {repo_name} #{pr_number}")
     print("="*50)
     
-    # 3. Post Comment directly to GitHub PR
+    # 3. AUTO-FIX PR ENGINE (Refactoring & Branch Creation)
+    try:
+        print(f"🛠️ [Auto-Fix Engine] Generating refactored code for {target_file_path}...")
+        
+        fix_prompt = f"""You are an expert Python Refactoring Agent. 
+Fix all quality and security issues in the following code snippet/diff. 
+Return ONLY the raw executable cleaned Python code without any explanation or markdown code block formatting.
+
+Code Snippet:
+{code_snippet}
+"""
+        fixed_code_response = llm.invoke(fix_prompt).content
+        
+        # GitHub par Auto-Fix PR Create karo
+        fix_pr_url = create_autofix_pr(
+            repo_name=repo_name,
+            pr_number=pr_number,
+            file_path=target_file_path,
+            fixed_code=fixed_code_response,
+            github_token=GITHUB_TOKEN
+        )
+        
+        # Auto-Fix PR ka link main report mein attach karo
+        if fix_pr_url:
+            final_report += (
+                f"\n\n---\n"
+                f"🛠️ **Auto-Fix Available:** CodeGuardian has automatically created a fix PR for you! "
+                f"[**Review & Merge Auto-Fix PR Here**]({fix_pr_url})"
+            )
+            print(f"✅ Auto-Fix PR Link appended to report: {fix_pr_url}")
+
+    except Exception as e:
+        print(f"⚠️ Auto-Fix PR step skipped/failed: {e}")
+
+    # 4. Post Comment directly to GitHub PR
     if gh_client and GITHUB_TOKEN and GITHUB_TOKEN != "ghp_your_copied_github_token_here":
         try:
             print(f"💬 Posting review comment on GitHub PR #{pr_number}...")
@@ -115,7 +158,7 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks):
             )
             
             return {
-                "message": f"PR #{pr_number} review queued successfully!",
+                "message": f"PR #{pr_number} review & auto-fix queued successfully!",
                 "status": "processing"
             }
             
