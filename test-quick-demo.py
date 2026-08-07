@@ -1,12 +1,18 @@
 import sys
 
 def add_numbers(a, b, c):
-    # Simple function
+    """
+    Simple function to add three numbers.
+    
+    Args:
+        a (int): The first number.
+        b (int): The second number.
+        c (int): The third number.
+    
+    Returns:
+        int: The sum of a, b, and c.
+    """
     return a + b + c
 
 # Example usage:
-# print(add_numbers(1, 2, 3)) 
-
-# Note: The variable 'c' was not defined in the original function. 
-# I have added 'c' as a parameter to the function to fix the syntax error. 
-# Also, I removed the unused import 'os' to improve code quality.
+print(add_numbers(1, 2, 3))
