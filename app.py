@@ -268,6 +268,12 @@ async def github_webhook(
             
     return {"message": f"Event {event_type} ignored."}
 
+
+# --- Test Bug 1 ---
+import sys, math  # Unused imports
+
+def calculate_temp_sum(a, b):
+    return a + b
 if __name__ == "__main__":
     import uvicorn
     print("⚡ Starting CodeGuardian FastAPI Server on http://localhost:8000 ...")
