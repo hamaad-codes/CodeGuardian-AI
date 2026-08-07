@@ -26,19 +26,23 @@ graph TD
     classDef bot fill:#064e3b,stroke:#10b981,color:#fff,stroke-width:2px;
     classDef output fill:#4c1d95,stroke:#8b5cf6,color:#fff,stroke-width:2px;
 
-    Developer("👨‍💻 Developer opens Pull Request on GitHub"):::dev
+    Developer["👨‍💻 Developer opens Pull Request on GitHub"]:::dev
     Developer -->|Automatic Trigger| Trigger["🚀 CodeGuardian AI Wakes Up"]
 
-    subgraph AI Review Team ("🤖 AI Security & Quality Reviewers")
-        Trigger --> SecAudit["🔒 Security AI: Scans for Bugs & Vulnerabilities"]
-        Trigger --> QualAudit["🎨 Quality AI: Checks Corporate Coding Standards"]
-        SecAudit --> Manager["👑 Supervisor AI: Synthesizes All Reviews"]
-        QualAudit --> Manager
+    subgraph ReviewTeam ["🤖 AI Security & Quality Reviewers"]
+        SecAudit["🔒 Security AI: Scans for Bugs & Vulnerabilities"]
+        QualAudit["🎨 Quality AI: Checks Corporate Coding Standards"]
+        Manager["👑 Supervisor AI: Synthesizes All Reviews"]
     end
 
-    Manager --> AuditReport("📝 Posts Detailed Audit Report on GitHub PR"):::output
+    Trigger --> SecAudit
+    Trigger --> QualAudit
+    SecAudit --> Manager
+    QualAudit --> Manager
+
+    Manager --> AuditReport["📝 Posts Detailed Audit Report on GitHub PR"]:::output
     Manager --> FixEngine["🛠️ Auto-Fix AI: Rewrites Code to Fix All Found Issues"]
-    FixEngine --> PRResult("🎉 Opens Ready-to-Merge Fix PR Automatically!"):::bot
+    FixEngine --> PRResult["🎉 Opens Ready-to-Merge Fix PR Automatically!"]:::bot
 ```
 
 ---
