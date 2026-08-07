@@ -18,7 +18,32 @@ Powered by **LangGraph**, **Groq Llama-3.3-70B**, **Bandit AST Static Analysis**
 
 ---
 
-## 📐 System Architecture
+## 💡 How It Works (High-Level View)
+
+```mermaid
+graph TD
+    classDef dev fill:#1f2937,stroke:#3b82f6,color:#fff,stroke-width:2px;
+    classDef bot fill:#064e3b,stroke:#10b981,color:#fff,stroke-width:2px;
+    classDef output fill:#4c1d95,stroke:#8b5cf6,color:#fff,stroke-width:2px;
+
+    Developer("👨‍💻 Developer opens Pull Request on GitHub"):::dev
+    Developer -->|Automatic Trigger| Trigger["🚀 CodeGuardian AI Wakes Up"]
+
+    subgraph AI Review Team ("🤖 AI Security & Quality Reviewers")
+        Trigger --> SecAudit["🔒 Security AI: Scans for Bugs & Vulnerabilities"]
+        Trigger --> QualAudit["🎨 Quality AI: Checks Corporate Coding Standards"]
+        SecAudit --> Manager["👑 Supervisor AI: Synthesizes All Reviews"]
+        QualAudit --> Manager
+    end
+
+    Manager --> AuditReport("📝 Posts Detailed Audit Report on GitHub PR"):::output
+    Manager --> FixEngine["🛠️ Auto-Fix AI: Rewrites Code to Fix All Found Issues"]
+    FixEngine --> PRResult("🎉 Opens Ready-to-Merge Fix PR Automatically!"):::bot
+```
+
+---
+
+## 📐 Technical System Architecture
 
 ```mermaid
 graph TD
