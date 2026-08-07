@@ -342,10 +342,4 @@ if __name__ == "__main__":
     print("⚡ Starting CodeGuardian FastAPI Server on http://localhost:8000 ...")
     uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)
 
-import sys, os  # Unused imports
 
-def add_numbers(a, b):
-    return a + bimport sys, os  # Unused imports
-
-def add_numbers(a, b):
-    return a + b
